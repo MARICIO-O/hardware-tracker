@@ -7,6 +7,11 @@ class Componente(SQLModel, table=True):
     categoria: str
     precio_usd: int
 
+class Build(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    nombre: str
+    componente_id: int = Field(foreign_key="componente.id")
+
 sqlite_url = "sqlite:///componentes.db"
 engine = create_engine(sqlite_url)
 
@@ -52,3 +57,17 @@ def crear_componente(componente: Componente):
         session.commit()
         session.refresh(componente)
         return componente
+
+@app.post("/builds")
+def crear_build(build: Build):
+        with Session(engine) as session:
+            session.add(build)
+            session.commit()
+            session.refresh(build)
+            return build
+
+@app.get("/builds")
+def obtener_build():
+    with Session(engine) as session:
+        builds = session.exec(select(Build)).all()
+        return builds
