@@ -61,10 +61,18 @@ def crear_componente(componente: Componente):
 @app.post("/builds")
 def crear_build(build: Build):
         with Session(engine) as session:
+            componente= session.get(Componente, build.componente_id)
+            if not componente:
+                return {"error": "Componente no encontrado"}
+            
             session.add(build)
             session.commit()
             session.refresh(build)
-            return build
+
+            return{
+                "build": build,
+                "precio_total": componente.precio_usd
+            }
 
 @app.get("/builds")
 def obtener_build():
