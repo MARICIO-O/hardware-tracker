@@ -10,7 +10,11 @@ class Componente(SQLModel, table=True):
 class Build(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     nombre: str
-    componente_id: int = Field(foreign_key="componente.id")
+
+class BuildComponente(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    build_id: int = Field(foreign_key="build.id")
+    componente_id: int = Field(foreign_key="componente.id")   
 
 sqlite_url = "sqlite:///componentes.db"
 engine = create_engine(sqlite_url)
@@ -61,21 +65,27 @@ def crear_componente(componente: Componente):
 @app.post("/builds")
 def crear_build(build: Build):
         with Session(engine) as session:
-            componente= session.get(Componente, build.componente_id)
-            if not componente:
-                return {"error": "Componente no encontrado"}
-            
             session.add(build)
             session.commit()
             session.refresh(build)
-
-            return{
-                "build": build,
-                "precio_total": componente.precio_usd
-            }
-
+            return build
+        
 @app.get("/builds")
 def obtener_build():
     with Session(engine) as session:
         builds = session.exec(select(Build)).all()
         return builds
+
+@app.post("/builds/{build_id}/componenetes/{componente_id}")
+def agregar_componente_a_build(build_id: int, componente_id: int):
+    with Session(engine) as session:
+        build = session.get(Build, build_id)
+        componente = session.get(Componente, componente_id)
+        if not build or not componente:
+            return {"error": "Build o Componente no encontrado"}
+
+        relacion = BuildComponente(build_id=build_id, componente_id=componente_id)
+        session.add(relacion)
+        session.commit()
+        session.refresh(relacion)
+        return relacion    
