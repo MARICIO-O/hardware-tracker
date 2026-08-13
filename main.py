@@ -76,7 +76,7 @@ def obtener_build():
         builds = session.exec(select(Build)).all()
         return builds
 
-@app.post("/builds/{build_id}/componenetes/{componente_id}")
+@app.post("/builds/{build_id}/componentes/{componente_id}")
 def agregar_componente_a_build(build_id: int, componente_id: int):
     with Session(engine) as session:
         build = session.get(Build, build_id)
@@ -84,8 +84,70 @@ def agregar_componente_a_build(build_id: int, componente_id: int):
         if not build or not componente:
             return {"error": "Build o Componente no encontrado"}
 
+        relaciones_existentes = session.exec(
+            select(BuildComponente).where(BuildComponente.build_id == build_id)
+        ).all()
+
+        for r in relaciones_existentes:
+            componente_existente = session.get(Componente, r.componente_id)
+            if componente_existente.categoria == componente.categoria:
+                return {"error": f"Ya existe un componente de la categiria {componente.categoria} en esta build"}
+
         relacion = BuildComponente(build_id=build_id, componente_id=componente_id)
         session.add(relacion)
         session.commit()
         session.refresh(relacion)
         return relacion    
+
+@app.get("/builds/{build_id}/detalle")
+def obtener_detalle_build(build_id: int):
+    with Session(engine) as session:
+        build = session.get(Build, build_id)
+        if not build:
+            return {"error": "Build no encontrado"}
+
+        relaciones = session.exec(
+            select(BuildComponente).where(BuildComponente.build_id == build_id)
+        ).all()
+
+        lista_componentes = []
+        for relacion in relaciones:
+            componente = session.get(Componente, relacion.componente_id)
+            lista_componentes.append(componente)
+        
+        return {"build": build, "componentes": lista_componentes}
+
+@app.get("/builds/{build_id}/precio_total")
+def obtener_precio_total(build_id: int):
+    with Session(engine) as session:
+        build = session.get(Build,build_id)
+        if not build:
+            return {"error": "build no encontrada"}
+        
+        relaciones = session.exec(
+            select(BuildComponente).where(BuildComponente.build_id == build_id)
+        ).all()
+
+        suma = 0
+        for relacion in relaciones:
+            componente = session.get(Componente, relacion.componente_id)
+            suma += componente.precio_usd
+
+        return {"build": build.nombre, "precio_total":suma}
+
+@app.delete("/builds/{build_id}/componente/{componente_id}")
+def eliminar_componente_de_build(build_id: int, componente_id: int):
+    with Session(engine) as session:
+        relacion = session.exec(
+            select(BuildComponente).where(
+                BuildComponente.build_id == build_id,
+                BuildComponente.componente_id == componente_id
+            )
+        ).first()
+
+        if relacion:
+            session.delete(relacion)
+            session.commit()
+            return {"mensaje": "Componente eliminado del build"}
+        else:
+            return {"error": "El componente no esta relacionado con esta build"}
