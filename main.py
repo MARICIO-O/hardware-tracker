@@ -1,5 +1,8 @@
 from fastapi import FastAPI
 from sqlmodel import SQLModel, Field, create_engine, Session, select
+from fastapi import HTTPException
+import os
+from dotenv import load_dotenv
 
 class Componente(SQLModel, table=True):
     id:int | None = Field(default=None, primary_key=True)
@@ -16,8 +19,10 @@ class BuildComponente(SQLModel, table=True):
     build_id: int = Field(foreign_key="build.id")
     componente_id: int = Field(foreign_key="componente.id")   
 
-sqlite_url = "sqlite:///componentes.db"
-engine = create_engine(sqlite_url)
+load_dotenv()
+
+database_url = os.getenv("DATABASE_URL")
+engine = create_engine(database_url)
 
 app = FastAPI()
 
@@ -52,7 +57,7 @@ def obtener_componente_por_id(id_componente: int):
         componente = session.get(Componente, id_componente)
         if componente:
             return componente
-        return {"error": "Componente no encontrado"}    
+        raise HTTPException(status_code=404, detail="Componente no encontrado")   
 
 @app.post("/componentes")
 def crear_componente(componente: Componente):
@@ -82,7 +87,7 @@ def agregar_componente_a_build(build_id: int, componente_id: int):
         build = session.get(Build, build_id)
         componente = session.get(Componente, componente_id)
         if not build or not componente:
-            return {"error": "Build o Componente no encontrado"}
+            raise HTTPException(status_code=404, detail="Componente no encontrado")
 
         relaciones_existentes = session.exec(
             select(BuildComponente).where(BuildComponente.build_id == build_id)
@@ -91,7 +96,7 @@ def agregar_componente_a_build(build_id: int, componente_id: int):
         for r in relaciones_existentes:
             componente_existente = session.get(Componente, r.componente_id)
             if componente_existente.categoria == componente.categoria:
-                return {"error": f"Ya existe un componente de la categiria {componente.categoria} en esta build"}
+                raise HTTPException(status_code=400, detail=f"Ya existe un componente de la categoria {componente.categoria} en esta build")
 
         relacion = BuildComponente(build_id=build_id, componente_id=componente_id)
         session.add(relacion)
@@ -104,7 +109,7 @@ def obtener_detalle_build(build_id: int):
     with Session(engine) as session:
         build = session.get(Build, build_id)
         if not build:
-            return {"error": "Build no encontrado"}
+            raise HTTPException(status_code=404, detail="Build no encontrada")
 
         relaciones = session.exec(
             select(BuildComponente).where(BuildComponente.build_id == build_id)
@@ -122,7 +127,7 @@ def obtener_precio_total(build_id: int):
     with Session(engine) as session:
         build = session.get(Build,build_id)
         if not build:
-            return {"error": "build no encontrada"}
+            raise HTTPException(status_code=404, detail="Build no encontrada")
         
         relaciones = session.exec(
             select(BuildComponente).where(BuildComponente.build_id == build_id)
@@ -135,7 +140,7 @@ def obtener_precio_total(build_id: int):
 
         return {"build": build.nombre, "precio_total":suma}
 
-@app.delete("/builds/{build_id}/componente/{componente_id}")
+@app.delete("/builds/{build_id}/componentes/{componente_id}")
 def eliminar_componente_de_build(build_id: int, componente_id: int):
     with Session(engine) as session:
         relacion = session.exec(
@@ -150,4 +155,40 @@ def eliminar_componente_de_build(build_id: int, componente_id: int):
             session.commit()
             return {"mensaje": "Componente eliminado del build"}
         else:
-            return {"error": "El componente no esta relacionado con esta build"}
+            raise HTTPException(status_code=404, detail="El componente no esta relacionado con esta build")
+
+@app.put("/componentes/{componente_id}")
+def actualizar_componente(componente_id: int, datos_nuevos: Componente):
+    with Session(engine) as session:
+        componente = session.get(Componente, componente_id)
+        if not componente:
+            raise HTTPException(status_code=404, detail="Componente no encontrado")
+
+        componente.nombre = datos_nuevos.nombre
+        componente.categoria = datos_nuevos.categoria
+        componente.precio_usd = datos_nuevos. precio_usd
+
+        session.commit()
+        session.refresh(componente)
+        return componente
+
+@app.delete("/componentes/{componente_id}")
+def eliminar_componente(componente_id: int):
+    with Session(engine) as session:
+        componente = session.get(Componente,componente_id)
+        if not componente:
+            raise HTTPException(status_code=404, detail="Componente no encontrado")
+ 
+        relaciones = session.exec(
+            select(BuildComponente).where(BuildComponente.componente_id == componente_id)
+        ).all()
+
+        cantidad_relaciones = len(relaciones)
+
+        for r in relaciones:
+            session.delete(r)
+
+        session.delete(componente)
+        session.commit()
+
+        return {"mensaje": f"Componente eliminado junto con {cantidad_relaciones} relacione(es) de build"}
